@@ -110,7 +110,8 @@ const LAT = 26.7056, LON = -80.0364;
 const $ = id => document.getElementById(id);
 
 const map = L.map('map', { zoomControl:false, attributionControl:false, scrollWheelZoom:false }).setView([LAT, LON], 8);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom:19 }).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom:16 }).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom:16 }).addTo(map);
 L.circleMarker([LAT, LON], { radius:5, color:'#fff', weight:2, fillColor:'#57a7ff', fillOpacity:1 }).addTo(map);
 
 let frames = [], satFrames = [], layers = [], cur = 0, timer = null, mode = 'radar';
@@ -122,7 +123,7 @@ async function loadFrames() {
     const lastPast = past.length ? past[past.length-1].time : 0;
     frames = past.concat(nowc).map(f => ({ time:f.time, path:f.path, fc:f.time > lastPast }));
     satFrames = ((j.satellite && j.satellite.infrared) || []).map(f => ({ time:f.time, path:f.path, fc:false }));
-    if (mode !== 'off') { buildLayers(); show(Math.max(frames.length - nowc.length - 1, 0)); play(); }
+    if (mode !== 'off') { buildLayers(); let li = frames.map(f=>f.fc).lastIndexOf(false); show(li >= 0 ? li : frames.length - 1); play(); }
   } catch(e) { showErr('Radar feed unavailable right now.'); }
 }
 function buildLayers() {
