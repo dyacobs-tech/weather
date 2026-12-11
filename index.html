@@ -27,6 +27,7 @@
   .chip { background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.13); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); border-radius:16px; padding:11px 6px 9px; text-align:center; }
   .chip .k { font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.55); }
   .chip .v { font-size:16.5px; font-weight:600; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .chip .g { font-size:11px; color:rgba(255,255,255,.55); margin-top:2px; min-height:13px; }
   .card { margin-top:16px; background:rgba(13,19,32,.55); border:1px solid rgba(255,255,255,.13); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-radius:22px; overflow:hidden; box-shadow:0 18px 50px rgba(0,0,0,.35); }
   .card .head { display:flex; justify-content:space-between; align-items:center; padding:13px 16px 10px; }
   .card .head .t { font-size:11px; letter-spacing:.22em; text-transform:uppercase; color:rgba(255,255,255,.6); }
@@ -50,6 +51,7 @@
   .hr .ic { font-size:19px; margin:6px 0 4px; }
   .hr .t { font-size:16px; color:#fff; font-weight:600; }
   .hr .p { color:#6db3ff; font-size:11px; font-weight:600; min-height:15px; margin-top:2px; }
+  .hr .w { font-size:10.5px; color:rgba(255,255,255,.45); margin-top:1px; font-variant-numeric:tabular-nums; }
   .days { padding:2px 16px 10px; }
   .day { display:flex; align-items:center; padding:9.5px 0; border-bottom:1px solid rgba(255,255,255,.07); font-size:14.5px; }
   .day:last-child { border-bottom:none; }
@@ -75,7 +77,7 @@
   </div>
   <div class="chips">
     <div class="chip"><div class="k">Feels like</div><div class="v" id="feels">—</div></div>
-    <div class="chip"><div class="k">Wind</div><div class="v" id="wind">—</div></div>
+    <div class="chip"><div class="k">Wind</div><div class="v" id="wind">—</div><div class="g" id="gust"></div></div>
     <div class="chip"><div class="k">Humidity</div><div class="v" id="hum">—</div></div>
     <div class="chip"><div class="k">UV index</div><div class="v" id="uv">—</div></div>
   </div>
@@ -253,7 +255,7 @@ function setSky(code, isDay) {
   sky.style.background = g; glow.style.background = gl;
 }
 async function loadWx() {
-  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,is_day,uv_index&hourly=temperature_2m,precipitation_probability,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FNew_York&forecast_days=8';
+  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FNew_York&forecast_days=8';
   try {
     const j = await (await fetch(u)).json();
     const c = j.current, pair = wmo(c.weather_code), label = pair[0], icon = pair[1];
@@ -266,7 +268,8 @@ async function loadWx() {
     $('sunpill').textContent = '☀️ ' + sr.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) + ' – ' + ss.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
     const dirs = ['N','NE','E','SE','S','SW','W','NW'];
     $('feels').textContent = Math.round(c.apparent_temperature) + '°';
-    $('wind').textContent = Math.round(c.wind_speed_10m) + ' ' + dirs[Math.round(c.wind_direction_10m/45)%8];
+    $('wind').textContent = Math.round(c.wind_speed_10m) + ' mph ' + dirs[Math.round(c.wind_direction_10m/45)%8];
+    $('gust').textContent = c.wind_gusts_10m != null ? 'Gusts ' + Math.round(c.wind_gusts_10m) + ' mph' : '';
     $('hum').textContent = c.relative_humidity_2m + '%';
     $('uv').textContent = c.uv_index != null ? Math.round(c.uv_index) : '—';
     const now = new Date();
@@ -274,7 +277,9 @@ async function loadWx() {
     let html = '';
     for (let k = start; k < start + 24 && k < j.hourly.time.length; k++) {
       const t = new Date(j.hourly.time[k]), ic = wmo(j.hourly.weather_code[k])[1], pp = j.hourly.precipitation_probability[k];
-      html += '<div class="hr"><div>' + (k===start?'Now':t.toLocaleTimeString([], {hour:'numeric'})) + '</div><div class="ic">' + ic + '</div><div class="t">' + Math.round(j.hourly.temperature_2m[k]) + '°</div><div class="p">' + (pp!=null && pp>=10 ? '💧'+pp+'%' : '') + '</div></div>';
+      const warrows = ['↓','↙','←','↖','↑','↗','→','↘'];
+      const wa = warrows[Math.round(((j.hourly.wind_direction_10m[k]+180)%360)/45)%8];
+      html += '<div class="hr"><div>' + (k===start?'Now':t.toLocaleTimeString([], {hour:'numeric'})) + '</div><div class="ic">' + ic + '</div><div class="t">' + Math.round(j.hourly.temperature_2m[k]) + '°</div><div class="p">' + (pp!=null && pp>=10 ? '💧'+pp+'%' : '') + '</div><div class="w">' + wa + ' ' + Math.round(j.hourly.wind_speed_10m[k]) + '</div></div>';
     }
     $('hours').innerHTML = html;
     const allLo = Math.min.apply(null, j.daily.temperature_2m_min), allHi = Math.max.apply(null, j.daily.temperature_2m_max);
