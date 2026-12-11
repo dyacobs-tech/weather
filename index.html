@@ -40,6 +40,10 @@
   input[type=range] { flex:1; accent-color:#fff; height:28px; }
   .rtime { font-size:13px; font-weight:600; min-width:96px; text-align:right; font-variant-numeric:tabular-nums; }
   .rtime .fc { color:#ffb347; font-weight:500; font-size:11px; display:block; }
+  .fctl { display:none; justify-content:space-between; align-items:center; gap:10px; padding:0 16px 13px; flex-wrap:wrap; }
+  .fctl.show { display:flex; }
+  .legend { display:flex; align-items:center; gap:4px; font-size:10.5px; color:rgba(255,255,255,.55); }
+  .legend span { width:14px; height:8px; border-radius:2px; display:inline-block; }
   .hours { display:flex; overflow-x:auto; padding:6px 10px 14px; scrollbar-width:none; }
   .hours::-webkit-scrollbar { display:none; }
   .hr { flex:0 0 auto; width:57px; text-align:center; font-size:12px; color:rgba(255,255,255,.6); }
@@ -80,7 +84,7 @@
   <div class="card">
     <div class="head"><div class="t">Radar</div>
       <div class="seg">
-        <button id="btnRadar" class="on">Radar</button><button id="btnSat">Satellite</button><button id="btnOff">Off</button>
+        <button id="btnRadar" class="on">Radar</button><button id="btnSat">Satellite</button><button id="btnFuture">Future</button><button id="btnOff">Off</button>
       </div>
     </div>
     <div id="map"></div>
@@ -88,6 +92,10 @@
       <button class="pbtn" id="play">⏸</button>
       <input type="range" id="scrub" min="0" max="0" value="0" step="1">
       <div class="rtime" id="rtime">—</div>
+    </div>
+    <div class="fctl" id="fctl">
+      <div class="seg"><button id="btnH24" class="on">24 hours</button><button id="btnD5">5 days</button></div>
+      <div class="legend">Light <span style="background:#3fa7ff"></span><span style="background:#37d67a"></span><span style="background:#a6e34d"></span><span style="background:#ffd23f"></span><span style="background:#ff8c42"></span><span style="background:#ff4d4d"></span> Heavy</div>
     </div>
   </div>
 
@@ -123,7 +131,7 @@ async function loadFrames() {
     const lastPast = past.length ? past[past.length-1].time : 0;
     frames = past.concat(nowc).map(f => ({ time:f.time, path:f.path, fc:f.time > lastPast }));
     satFrames = ((j.satellite && j.satellite.infrared) || []).map(f => ({ time:f.time, path:f.path, fc:false }));
-    if (mode !== 'off') { buildLayers(); let li = frames.map(f=>f.fc).lastIndexOf(false); show(li >= 0 ? li : frames.length - 1); play(); }
+    if (mode === 'radar' || mode === 'sat') { buildLayers(); let li = frames.map(f=>f.fc).lastIndexOf(false); show(li >= 0 ? li : frames.length - 1); play(); }
   } catch(e) { showErr('Radar feed unavailable right now.'); }
 }
 function buildLayers() {
@@ -136,6 +144,7 @@ function buildLayers() {
   $('scrub').max = Math.max(list().length - 1, 0);
 }
 function show(i) {
+  if (mode === 'future') { showFuture(i); return; }
   if (!list().length) return;
   cur = Math.max(0, Math.min(i, list().length - 1));
   layers.forEach((l,k) => l.setOpacity(k === cur ? 0.78 : 0));
@@ -143,13 +152,24 @@ function show(i) {
   const f = list()[cur], d = new Date(f.time * 1000);
   $('rtime').innerHTML = d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}) + (f.fc ? '<span class="fc">FORECAST</span>' : '<span class="fc" style="color:rgba(255,255,255,.45)">LIVE RADAR</span>');
 }
-function play() { stop(); $('play').textContent = '⏸'; timer = setInterval(() => show(cur >= list().length - 1 ? 0 : cur + 1), 600); }
+const frameCount = () => mode === 'future' ? (futMode === '24' ? fut24.length : fut5.length) : list().length;
+function play() { stop(); $('play').textContent = '⏸'; timer = setInterval(() => show(cur >= frameCount() - 1 ? 0 : cur + 1), 600); }
 function stop() { if (timer) clearInterval(timer); timer = null; $('play').textContent = '▶'; }
 $('play').onclick = () => timer ? stop() : play();
 $('scrub').oninput = e => { stop(); show(+e.target.value); };
 function setMode(m) {
   mode = m;
-  ['Radar','Sat','Off'].forEach(k => $('btn'+k).classList.remove('on'));
+  ['Radar','Sat','Future','Off'].forEach(k => $('btn'+k).classList.remove('on'));
+  $('fctl').classList.toggle('show', m === 'future');
+  if (m === 'future') {
+    $('btnFuture').classList.add('on');
+    layers.forEach(l => l.setOpacity(0));
+    if (futGroup) { map.removeLayer(futGroup); futGroup = null; }
+    if (!gridReady) { stop(); $('rtime').innerHTML = 'Loading model…'; loadGrid().then(() => { if (mode === 'future') { show(0); play(); } }); }
+    else { show(0); play(); }
+    return;
+  }
+  if (futGroup) { map.removeLayer(futGroup); futGroup = null; }
   if (m === 'off') { layers.forEach(l => l.setOpacity(0)); stop(); $('btnOff').classList.add('on'); return; }
   $('btn' + (m === 'radar' ? 'Radar' : 'Sat')).classList.add('on');
   buildLayers(); show(list().length - 1); play();
@@ -157,6 +177,65 @@ function setMode(m) {
 $('btnRadar').onclick = () => setMode('radar');
 $('btnSat').onclick = () => setMode('sat');
 $('btnOff').onclick = () => setMode('off');
+$('btnFuture').onclick = () => setMode('future');
+$('btnH24').onclick = () => { futMode = '24'; $('btnH24').classList.add('on'); $('btnD5').classList.remove('on'); if (mode === 'future') { show(0); play(); } };
+$('btnD5').onclick = () => { futMode = '5'; $('btnD5').classList.add('on'); $('btnH24').classList.remove('on'); if (mode === 'future') { show(0); play(); } };
+
+// ----- Future rain map (Open-Meteo model grid) -----
+let futMode = '24', fut24 = [], fut5 = [], futGroup = null, gridReady = false;
+const GLATS = [], GLONS = [];
+for (let la = 24.8; la <= 29.01; la += 0.6) for (let lo = -82.8; lo <= -77.39; lo += 0.6) { GLATS.push(+la.toFixed(2)); GLONS.push(+lo.toFixed(2)); }
+let PBIDX = 0; { let best = 1e9; GLATS.forEach((la, p) => { const d = (la - LAT) ** 2 + (GLONS[p] - LON) ** 2; if (d < best) { best = d; PBIDX = p; } }); }
+function rainStyle(mm, s) {
+  const t = [0.1, 0.5, 1.5, 4, 8, 15].map(x => x * s);
+  if (mm < t[0]) return null;
+  if (mm < t[1]) return ['#3fa7ff', .30];
+  if (mm < t[2]) return ['#37d67a', .45];
+  if (mm < t[3]) return ['#a6e34d', .55];
+  if (mm < t[4]) return ['#ffd23f', .65];
+  if (mm < t[5]) return ['#ff8c42', .75];
+  return ['#ff4d4d', .85];
+}
+function rainRect(p, mm, s) {
+  const st = rainStyle(mm, s); if (!st) return null;
+  return L.rectangle([[GLATS[p] - 0.31, GLONS[p] - 0.31], [GLATS[p] + 0.31, GLONS[p] + 0.31]], { stroke: false, fillColor: st[0], fillOpacity: st[1] });
+}
+async function loadGrid() {
+  try {
+    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + GLATS.join(',') + '&longitude=' + GLONS.join(',') + '&hourly=precipitation&daily=precipitation_sum&timezone=America%2FNew_York&forecast_days=6';
+    const res = await (await fetch(u)).json();
+    const arr = Array.isArray(res) ? res : [res];
+    const times = arr[0].hourly.time, now = new Date();
+    let start = times.findIndex(t => new Date(t) >= now); if (start < 0) start = 0;
+    fut24 = [];
+    for (let hh = 0; hh < 24; hh++) {
+      const idx = start + hh, g = L.layerGroup();
+      arr.forEach((pt, p) => { const r = rainRect(p, (pt.hourly.precipitation[idx] || 0), 1); if (r) g.addLayer(r); });
+      const d = new Date(times[idx]);
+      const day = d.toDateString() === now.toDateString() ? 'Today' : d.toLocaleDateString([], { weekday: 'short' });
+      fut24.push({ group: g, label: day + ' ' + d.toLocaleTimeString([], { hour: 'numeric' }) });
+    }
+    fut5 = [];
+    const dtimes = arr[0].daily.time;
+    for (let dd = 0; dd < 5; dd++) {
+      const g = L.layerGroup();
+      arr.forEach((pt, p) => { const r = rainRect(p, (pt.daily.precipitation_sum[dd] || 0), 8); if (r) g.addLayer(r); });
+      const d = new Date(dtimes[dd] + 'T12:00:00');
+      const totalIn = (arr[PBIDX].daily.precipitation_sum[dd] / 25.4).toFixed(2);
+      fut5.push({ group: g, label: (dd === 0 ? 'Today' : d.toLocaleDateString([], { weekday: 'long' })) + ' · ' + totalIn + ' in' });
+    }
+    gridReady = true;
+  } catch (e) { showErr('Model rain data unavailable right now.'); }
+}
+function showFuture(i) {
+  const arr = futMode === '24' ? fut24 : fut5;
+  if (!arr.length) { $('rtime').innerHTML = 'Loading model…'; return; }
+  cur = Math.max(0, Math.min(i, arr.length - 1));
+  if (futGroup) map.removeLayer(futGroup);
+  futGroup = arr[cur].group; map.addLayer(futGroup);
+  $('scrub').max = arr.length - 1; $('scrub').value = cur;
+  $('rtime').innerHTML = arr[cur].label + '<span class="fc">MODEL FORECAST</span>';
+}
 loadFrames(); setInterval(loadFrames, 5*60*1000);
 
 const WMO = {0:['Clear','☀️'],1:['Mostly clear','🌤️'],2:['Partly cloudy','⛅'],3:['Overcast','☁️'],45:['Fog','🌫️'],48:['Fog','🌫️'],51:['Light drizzle','🌦️'],53:['Drizzle','🌦️'],55:['Drizzle','🌦️'],61:['Light rain','🌧️'],63:['Rain','🌧️'],65:['Heavy rain','🌧️'],71:['Snow','🌨️'],73:['Snow','🌨️'],75:['Snow','🌨️'],80:['Showers','🌦️'],81:['Showers','🌦️'],82:['Violent showers','⛈️'],95:['Thunderstorm','⛈️'],96:['Thunderstorm','⛈️'],99:['Thunderstorm','⛈️']};
