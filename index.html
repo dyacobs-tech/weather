@@ -109,7 +109,7 @@
 const LAT = 26.7056, LON = -80.0364;
 const $ = id => document.getElementById(id);
 
-const map = L.map('map', { zoomControl:false, attributionControl:false, scrollWheelZoom:false }).setView([LAT, LON], 8);
+const map = L.map('map', { zoomControl:false, attributionControl:false, scrollWheelZoom:false }).setView([LAT, LON], 7);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom:16 }).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom:16 }).addTo(map);
 L.circleMarker([LAT, LON], { radius:5, color:'#fff', weight:2, fillColor:'#57a7ff', fillOpacity:1 }).addTo(map);
@@ -130,7 +130,7 @@ function buildLayers() {
   layers.forEach(l => map.removeLayer(l)); layers = [];
   list().forEach(f => {
     const scheme = mode === 'radar' ? '6/1_1' : '0/0_0';
-    const l = L.tileLayer('https://tilecache.rainviewer.com' + f.path + '/512/{z}/{x}/{y}/' + scheme + '.png', { opacity:0, zIndex:10, maxZoom:18 });
+    const l = L.tileLayer('https://tilecache.rainviewer.com' + f.path + '/256/{z}/{x}/{y}/' + scheme + '.png', { opacity:0, zIndex:10, maxNativeZoom:7 });
     l.addTo(map); layers.push(l);
   });
   $('scrub').max = Math.max(list().length - 1, 0);
