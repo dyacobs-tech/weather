@@ -16,7 +16,20 @@
   #sky::after { content:""; position:absolute; inset:0; background:radial-gradient(120% 60% at 50% -10%, rgba(120,170,255,.25), transparent 60%), radial-gradient(90% 50% at 85% 110%, rgba(255,150,80,.12), transparent 60%); }
   #glow { position:fixed; width:70vmin; height:70vmin; border-radius:50%; filter:blur(60px); opacity:.5; z-index:0; top:-18vmin; right:-14vmin; background:radial-gradient(circle,#ffd98a,transparent 65%); transition:background 1.2s ease; pointer-events:none; }
   #app { position:relative; z-index:1; max-width:520px; margin:0 auto; padding:26px 18px 34px; }
-  .place { font-size:12px; letter-spacing:.32em; text-transform:uppercase; color:rgba(255,255,255,.65); text-align:center; }
+  .place { font-size:12px; letter-spacing:.32em; text-transform:uppercase; color:rgba(255,255,255,.65); text-align:center; cursor:pointer; }
+  .place:active { color:#fff; }
+  #sheetWrap { display:none; position:fixed; inset:0; z-index:50; background:rgba(4,6,12,.55); }
+  #sheetWrap.show { display:block; }
+  #sheet { position:absolute; left:0; right:0; bottom:0; max-width:520px; margin:0 auto; background:rgba(16,24,40,.92); border:1px solid rgba(255,255,255,.16); border-bottom:none; border-radius:24px 24px 0 0; backdrop-filter:blur(22px); -webkit-backdrop-filter:blur(22px); padding:18px 18px 30px; max-height:78vh; overflow-y:auto; }
+  #sheet .st { font-size:11px; letter-spacing:.22em; text-transform:uppercase; color:rgba(255,255,255,.55); margin-bottom:12px; }
+  #sheet input { width:100%; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.18); border-radius:999px; padding:11px 16px; font-size:16px; color:#fff; outline:none; font-family:inherit; }
+  #sheet input::placeholder { color:rgba(255,255,255,.4); }
+  .locbtn { display:block; width:100%; text-align:left; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:12px 14px; margin-top:9px; color:#fff; font-size:15px; font-family:inherit; cursor:pointer; }
+  .locbtn small { display:block; color:rgba(255,255,255,.5); font-size:12px; margin-top:2px; }
+  .locbtn:active { background:rgba(255,255,255,.16); }
+  .presets { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }
+  .preset { background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.15); border-radius:999px; padding:7px 13px; font-size:13px; color:#fff; cursor:pointer; font-family:inherit; }
+  .preset:active { background:rgba(255,255,255,.22); }
   .hero { text-align:center; margin-top:8px; }
   .temp { font-size:118px; font-weight:100; line-height:.95; letter-spacing:-2px; text-shadow:0 6px 40px rgba(0,0,0,.35); }
   .temp sup { font-size:44px; font-weight:200; vertical-align:super; letter-spacing:0; }
@@ -69,7 +82,7 @@
 <body>
 <div id="sky"></div><div id="glow"></div>
 <div id="app">
-  <div class="place">Palm Beach · Florida</div>
+  <div class="place" id="place">Palm Beach · Florida</div>
   <div class="hero">
     <div class="temp"><span id="temp">--</span><sup>°F</sup></div>
     <div class="cond" id="cond">Loading…</div>
@@ -115,15 +128,91 @@
   <div class="foot">Radar · NOAA NEXRAD via RainViewer — Forecast · Open-Meteo</div>
 </div>
 
+<div id="sheetWrap">
+  <div id="sheet">
+    <div class="st">Location</div>
+    <input id="locSearch" type="text" placeholder="Search a city…" autocomplete="off">
+    <div id="locResults"></div>
+    <button class="locbtn" id="locHere">📍 Use my location</button>
+    <div class="st" style="margin-top:18px">Your places</div>
+    <div class="presets" id="presets"></div>
+  </div>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const LAT = 26.7056, LON = -80.0364;
 const $ = id => document.getElementById(id);
+const PRESETS = [
+  { name:'Palm Beach', sub:'Florida', lat:26.7056, lon:-80.0364, tz:'America/New_York' },
+  { name:'Greenwich', sub:'Connecticut', lat:41.0262, lon:-73.6282, tz:'America/New_York' },
+  { name:'New York', sub:'New York', lat:40.7128, lon:-74.0060, tz:'America/New_York' },
+  { name:'Chicago', sub:'Illinois', lat:41.8781, lon:-87.6298, tz:'America/Chicago' },
+  { name:'Aspen', sub:'Colorado', lat:39.1911, lon:-106.8175, tz:'America/Denver' },
+  { name:'Marbella', sub:'Spain', lat:36.5101, lon:-4.8825, tz:'Europe/Madrid' }
+];
+let loc = PRESETS[0];
+try { const s = JSON.parse(localStorage.getItem('wx-loc')); if (s && s.lat != null) loc = s; } catch(e) {}
+let LAT = loc.lat, LON = loc.lon;
 
 const map = L.map('map', { zoomControl:false, attributionControl:false, scrollWheelZoom:false }).setView([LAT, LON], 7);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom:16 }).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', { maxZoom:16 }).addTo(map);
-L.circleMarker([LAT, LON], { radius:5, color:'#fff', weight:2, fillColor:'#57a7ff', fillOpacity:1 }).addTo(map);
+const marker = L.circleMarker([LAT, LON], { radius:5, color:'#fff', weight:2, fillColor:'#57a7ff', fillOpacity:1 }).addTo(map);
+
+function renderPlace() {
+  $('place').textContent = (loc.name + (loc.sub ? ' · ' + loc.sub : '')) + '  ▾';
+  document.title = 'Weather — ' + loc.name;
+}
+function setLoc(nl) {
+  loc = nl; LAT = nl.lat; LON = nl.lon;
+  try { localStorage.setItem('wx-loc', JSON.stringify(nl)); } catch(e) {}
+  renderPlace();
+  map.setView([LAT, LON], 7); marker.setLatLng([LAT, LON]);
+  buildGrid();
+  gridReady = false; fut24 = []; fut5 = [];
+  if (futGroup) { map.removeLayer(futGroup); futGroup = null; }
+  loadWx();
+  if (mode === 'future') { stop(); $('rtime').innerHTML = 'Loading model…'; loadGrid().then(() => { if (mode === 'future') { show(0); play(); } }); }
+  closeSheet();
+}
+function openSheet() { $('sheetWrap').classList.add('show'); }
+function closeSheet() { $('sheetWrap').classList.remove('show'); $('locResults').innerHTML = ''; $('locSearch').value = ''; }
+$('place').onclick = openSheet;
+$('sheetWrap').onclick = e => { if (e.target === $('sheetWrap')) closeSheet(); };
+$('presets').innerHTML = PRESETS.map((p,i) => '<button class="preset" data-i="' + i + '">' + p.name + '</button>').join('');
+document.querySelectorAll('.preset').forEach(b => b.onclick = () => setLoc(PRESETS[+b.dataset.i]));
+let searchTimer = null;
+$('locSearch').addEventListener('input', e => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  if (q.length < 2) { $('locResults').innerHTML = ''; return; }
+  searchTimer = setTimeout(async () => {
+    try {
+      const j = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(q) + '&count=6&language=en&format=json')).json();
+      const rs = j.results || [];
+      $('locResults').innerHTML = rs.map((r,i) => '<button class="locbtn" data-i="' + i + '">' + r.name + '<small>' + [r.admin1, r.country].filter(Boolean).join(', ') + '</small></button>').join('');
+      document.querySelectorAll('#locResults .locbtn').forEach(b => b.onclick = () => {
+        const r = rs[+b.dataset.i];
+        setLoc({ name:r.name, sub:r.admin1 || r.country || '', lat:r.latitude, lon:r.longitude, tz:r.timezone || 'auto' });
+      });
+    } catch(err) {}
+  }, 300);
+});
+$('locHere').onclick = () => {
+  if (!navigator.geolocation) { showErr('Location is not available on this device.'); closeSheet(); return; }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const la = pos.coords.latitude, lo = pos.coords.longitude;
+    let name = 'Current location', sub = '';
+    try {
+      const j = await (await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + la + '&longitude=' + lo + '&localityLanguage=en')).json();
+      name = j.city || j.locality || name; sub = j.principalSubdivision || '';
+    } catch(e) {}
+    let tz = 'auto';
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'auto'; } catch(e) {}
+    setLoc({ name:name, sub:sub, lat:la, lon:lo, tz:tz });
+  }, () => { showErr('Could not get your location — check location permission for this site.'); closeSheet(); }, { timeout:10000 });
+};
+renderPlace();
 
 let frames = [], satFrames = [], layers = [], cur = 0, timer = null, mode = 'radar';
 const list = () => mode === 'sat' ? satFrames : frames;
@@ -186,9 +275,14 @@ $('btnD5').onclick = () => { futMode = '5'; $('btnD5').classList.add('on'); $('b
 
 // ----- Future rain map (Open-Meteo model grid) -----
 let futMode = '24', fut24 = [], fut5 = [], futGroup = null, gridReady = false;
-const GLATS = [], GLONS = [];
-for (let la = 24.8; la <= 29.01; la += 0.6) for (let lo = -82.8; lo <= -77.39; lo += 0.6) { GLATS.push(+la.toFixed(2)); GLONS.push(+lo.toFixed(2)); }
-let PBIDX = 0; { let best = 1e9; GLATS.forEach((la, p) => { const d = (la - LAT) ** 2 + (GLONS[p] - LON) ** 2; if (d < best) { best = d; PBIDX = p; } }); }
+let GLATS = [], GLONS = [], CTRIDX = 0;
+function buildGrid() {
+  GLATS = []; GLONS = [];
+  for (let la = LAT - 2.1; la <= LAT + 2.11; la += 0.6) for (let lo = LON - 2.7; lo <= LON + 2.71; lo += 0.6) { GLATS.push(+la.toFixed(2)); GLONS.push(+lo.toFixed(2)); }
+  let best = 1e9; CTRIDX = 0;
+  GLATS.forEach((la, p) => { const d = (la - LAT) ** 2 + (GLONS[p] - LON) ** 2; if (d < best) { best = d; CTRIDX = p; } });
+}
+buildGrid();
 function rainStyle(mm, s) {
   const t = [0.1, 0.5, 1.5, 4, 8, 15].map(x => x * s);
   if (mm < t[0]) return null;
@@ -205,7 +299,7 @@ function rainRect(p, mm, s) {
 }
 async function loadGrid() {
   try {
-    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + GLATS.join(',') + '&longitude=' + GLONS.join(',') + '&hourly=precipitation&daily=precipitation_sum&timezone=America%2FNew_York&forecast_days=6';
+    const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + GLATS.join(',') + '&longitude=' + GLONS.join(',') + '&hourly=precipitation&daily=precipitation_sum&timezone=' + encodeURIComponent(loc.tz) + '&forecast_days=6';
     const res = await (await fetch(u)).json();
     const arr = Array.isArray(res) ? res : [res];
     const times = arr[0].hourly.time, now = new Date();
@@ -224,7 +318,7 @@ async function loadGrid() {
       const g = L.layerGroup();
       arr.forEach((pt, p) => { const r = rainRect(p, (pt.daily.precipitation_sum[dd] || 0), 8); if (r) g.addLayer(r); });
       const d = new Date(dtimes[dd] + 'T12:00:00');
-      const totalIn = (arr[PBIDX].daily.precipitation_sum[dd] / 25.4).toFixed(2);
+      const totalIn = (arr[CTRIDX].daily.precipitation_sum[dd] / 25.4).toFixed(2);
       fut5.push({ group: g, label: (dd === 0 ? 'Today' : d.toLocaleDateString([], { weekday: 'long' })) + ' · ' + totalIn + ' in' });
     }
     gridReady = true;
@@ -255,7 +349,7 @@ function setSky(code, isDay) {
   sky.style.background = g; glow.style.background = gl;
 }
 async function loadWx() {
-  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=America%2FNew_York&forecast_days=8';
+  const u = 'https://api.open-meteo.com/v1/forecast?latitude=' + LAT + '&longitude=' + LON + '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day,uv_index&hourly=temperature_2m,precipitation_probability,weather_code,wind_speed_10m,wind_direction_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=' + encodeURIComponent(loc.tz) + '&forecast_days=8';
   try {
     const j = await (await fetch(u)).json();
     const c = j.current, pair = wmo(c.weather_code), label = pair[0], icon = pair[1];
